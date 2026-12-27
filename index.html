@@ -332,14 +332,38 @@ function onDesk(d) {
     applyState(d);
   } else if (d.k === "hist") { (d.items || []).forEach(addLog); }
   else if (d.k === "vc") voicePart(d);
-  showLink();
+  else if (d.k === "vx") { gone[d.id] = 1; if (fetching === d.id) fetching = 0; renderLog(); }
+  showLink(); fetchNext();
 }
 
 // ---------------------------------------------------------------- voice clips from the desk
 // A clip arrives in sealed pieces (8 kHz, G.711 mu-law). The newest five are kept on this phone.
-const parts = {};
+// The desk sends a clip once, as it is recorded, and the relay keeps nothing. So when this app
+// was closed, or a piece got lost, it asks the desk for the clip again (the desk keeps its
+// newest four until it restarts).
+const parts = {}, gone = {}, partAt = {};
+let wanted = [], fetching = 0, fetchAt = 0, playWhenHere = 0;
+const haveClip = id => !!localStorage.getItem("clip-" + id);
+function wantClip(id, first) {
+  if (haveClip(id) || gone[id]) return;
+  wanted = wanted.filter(i => i !== id); first ? wanted.unshift(id) : wanted.push(id);
+  fetchNext();
+}
+function fetchNext() {   // one clip at a time; a request that got no answer is tried again
+  const now = Date.now();
+  if (fetching && (haveClip(fetching) || now - fetchAt > 25000)) fetching = 0;
+  if (fetching || !deskLive()) return;
+  wanted = wanted.filter(i => !haveClip(i) && !gone[i]);
+  const id = wanted.find(i => !(partAt[i] && now - partAt[i] < 8000));   // not one that is arriving right now
+  if (!id) return;
+  wanted = wanted.filter(i => i !== id); wanted.push(id);
+  fetching = id; fetchAt = now;
+  publish({ k: "vget", id: fetching }); renderLog();
+}
+setInterval(fetchNext, 5000);
 function voicePart(d) {
-  const p = parts[d.id] = parts[d.id] || []; p[d.i] = d.d;
+  const p = parts[d.id] = parts[d.id] || []; p[d.i] = d.d; partAt[d.id] = Date.now();
+  if (fetching === d.id) fetchAt = Date.now();
   if (p.filter(Boolean).length < d.of) return;
   delete parts[d.id];
   try {
@@ -347,14 +371,18 @@ function voicePart(d) {
     while (ids.length > 5) localStorage.removeItem("clip-" + ids.shift());
     localStorage.setItem("clip-" + d.id, p.join("|")); localStorage.setItem("clips", JSON.stringify(ids));
   } catch (e) {}
+  const asked = fetching === d.id;
+  if (asked) fetching = 0;
   renderLog();
-  if (Date.now() / 1000 - d.t < 30) { blip(SOUND.msg); setSay(`${OWNER} sent a voice message.`); if (navigator.vibrate) navigator.vibrate(60); }
+  if (playWhenHere === d.id) { playWhenHere = 0; playClip(d.id); }
+  else if (!asked) { blip(SOUND.msg); setSay(`${OWNER} sent a voice message.`); if (navigator.vibrate) navigator.vibrate(60); }
 }
 function playClip(id) {
   const saved = localStorage.getItem("clip-" + id);
   if (!saved) return false;
   const chunks = saved.split("|").map(unb64), n = chunks.reduce((a, c) => a + c.length, 0);
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === "suspended") audio.resume();   // phones start sound only after a tap
   const buf = audio.createBuffer(1, n, 8000), out = buf.getChannelData(0);
   let o = 0;
   for (const c of chunks) for (const b of c) { const u = ~b & 255, s = ((((u & 15) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84; out[o++] = (u & 0x80 ? -s : s) / 32768; }
@@ -382,8 +410,12 @@ function addLog(d) {   // returns true when it is new
   if (old) { if (old.wait) { old.wait = false; old.at = d.at; saveLog(); renderLog(); } return false; }
   log.push({ id: d.id, at: d.at, by: d.by, kind: d.kind, x: d.x });
   log.sort((a, b) => a.at - b.at); if (log.length > 300) log = log.slice(-300);
-  saveLog(); renderLog(); return true;
+  saveLog(); renderLog();
+  // a clip being recorded right now is on its way; an older one has to be asked for
+  if (d.kind === "v") setTimeout(() => wantClip(d.id), Date.now() / 1000 - d.at < 30 ? 8000 : 0);
+  return true;
 }
+log.filter(e => e.kind === "v").slice(-4).forEach(e => wantClip(e.id));   // on opening: the desk keeps its newest four
 const saveLog = () => localStorage.setItem("log", JSON.stringify(log));
 function when(at) {
   const d = new Date(at * 1000), today = new Date().toDateString() === d.toDateString();
@@ -398,10 +430,17 @@ function renderLog() {
       el.className = "msg " + (mine ? "me" : "him") + (e.wait ? " wait" : ""); el.textContent = e.x;
       const s = document.createElement("small"); s.textContent = e.wait ? "waiting for the desk\u2026" : (mine ? "" : OWNER + " \u00b7 ") + when(e.at); el.appendChild(s);
     } else if (e.kind === "v") {
-      const have = !!localStorage.getItem("clip-" + e.id);
+      const have = haveClip(e.id), lost = !have && gone[e.id];
       el.className = "msg " + (mine ? "me" : "him") + (have ? " clip" : " wait");
-      el.textContent = have ? `\u25b6  Voice message \u00b7 ${e.x} s` : `Voice message \u00b7 ${e.x} s (no longer on this phone)`;
+      el.textContent = have ? `\u25b6  Voice message \u00b7 ${e.x} s`
+        : lost ? `Voice message \u00b7 ${e.x} s (no longer on the desk)`
+        : fetching === e.id ? `Voice message \u00b7 ${e.x} s \u00b7 loading\u2026`
+        : `Voice message \u00b7 ${e.x} s \u00b7 tap to load`;
       if (have) el.onclick = () => playClip(e.id);
+      else if (!lost) el.onclick = () => {   // the tap also unlocks sound, so it can play as soon as it is here
+        try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (err) {}
+        playWhenHere = e.id; wantClip(e.id, true);
+      };
       const s = document.createElement("small"); s.textContent = OWNER + " \u00b7 " + when(e.at); el.appendChild(s);
     } else { el.className = "ev"; el.textContent = `${mine ? "You" : OWNER} ${TEXT[e.x] || e.x} \u00b7 ${when(e.at)}`; }
     box.appendChild(el);
