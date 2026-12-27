@@ -83,7 +83,9 @@
 </main>
 <div id="setup" hidden>
   <h2>Anthony</h2>
-  <p>This app needs its private link. Open the install link you were sent once, and it will remember.</p>
+  <p>This app needs its private link. Copy the install link you were sent, paste it here, and this phone will remember it.</p>
+  <form id="paste"><input id="pasteLink" type="password" autocomplete="off" placeholder="Paste the install link" aria-label="Install link"><button>OK</button></form>
+  <p id="pasteBad" hidden>That is not the whole install link. Copy all of it, to the very end, and try again.</p>
 </div>
 <div id="who" hidden>
   <h2>Who are you?</h2>
@@ -100,12 +102,14 @@
 "use strict";
 // ---------------------------------------------------------------- settings (from the install link, kept on this phone)
 // Link form:  …/#t=<channel>&k=<64 hex key>&o=<name of the desk's owner>&h=<relay host>
+function takeLink(text) {   // the part after "#" of an install link; true if it was a good one
+  const h = new URLSearchParams((text || "").trim().split("#").pop());
+  if (!h.get("t") || !/^[0-9a-f]{64}$/i.test(h.get("k") || "")) return false;
+  localStorage.setItem("cfg", JSON.stringify({ t: h.get("t"), k: h.get("k"), o: h.get("o") || "Your brother", h: h.get("h") || "broker.hivemq.com" }));
+  return true;
+}
 const cfg = (() => {
-  const h = new URLSearchParams(location.hash.slice(1));
-  if (h.get("t") && /^[0-9a-f]{64}$/i.test(h.get("k") || "")) {
-    localStorage.setItem("cfg", JSON.stringify({ t: h.get("t"), k: h.get("k"), o: h.get("o") || "Your brother", h: h.get("h") || "broker.hivemq.com" }));
-    history.replaceState(null, "", location.pathname);   // keep the key out of the address bar and of screenshots
-  }
+  if (takeLink(location.hash)) history.replaceState(null, "", location.pathname);   // keep the key out of the address bar and of screenshots
   try { return JSON.parse(localStorage.getItem("cfg")); } catch (e) { return null; }
 })();
 const $ = id => document.getElementById(id);
@@ -607,6 +611,8 @@ async function start() {   // once the phone has its link and its owner has said
   document.addEventListener("visibilitychange", () => { if (!document.hidden && relayUp) publish({ k: "hi" }); });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
+// An iPhone's home-screen app keeps its own storage and opens without the link, so it is pasted in once.
+$("paste").onsubmit = e => { e.preventDefault(); if (takeLink($("pasteLink").value)) location.reload(); else $("pasteBad").hidden = false; };
 if (!cfg) $("setup").hidden = false;
 else if (!me) askWho();
 else { $("app").hidden = false; $("me").textContent = "You: " + me; start(); }
