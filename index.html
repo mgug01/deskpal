@@ -45,14 +45,24 @@
   input { flex:1; min-width:0; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--edge); border-radius:12px; padding:11px 14px; outline:none; }
   input:focus { border-color:var(--acc); }
   form button { padding:11px 18px; background:var(--acc); color:#06121c; border:0; font-weight:600; }
-  #setup { margin:auto; text-align:center; color:var(--dim); max-width:320px; }
-  #setup h2 { color:var(--text); }
+  form #mic { padding:11px 13px; background:var(--panel); color:var(--text); border:1px solid var(--edge); }
+  form #mic.rec { background:var(--warn); border-color:var(--warn); color:#06121c; }
+  #bell { font-size:13px; padding:8px 0; color:var(--acc); border-color:var(--acc); }
+  #streaks { font-size:12px; color:var(--dim); text-align:center; min-height:16px; margin-top:8px; }
+  #streaks b { color:var(--text); font-weight:600; }
+  #setup, #who { margin:auto; text-align:center; color:var(--dim); max-width:320px; width:100%; padding:16px; }
+  #setup h2, #who h2 { color:var(--text); }
+  #who .names { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:16px 0; }
+  #who .names button { padding:16px 0; font-size:17px; }
+  #who .names button.on { border-color:var(--acc); color:var(--acc); }
+  #me { font-size:12px; color:var(--dim); background:none; border:1px solid var(--edge); border-radius:10px; padding:3px 9px; }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <main id="app" hidden>
-  <header><h1>Anthony</h1><span id="day"></span><span id="link"><i></i><span>Connecting</span></span></header>
+  <header><h1>Anthony</h1><span id="day"></span><button id="me" type="button" aria-label="Change who you are"></button><span id="link"><i></i><span>Connecting</span></span></header>
+  <button id="bell" type="button" hidden>&#128276; Turn on notifications for messages</button>
   <div class="stage">
     <div id="say">&hellip;</div>
     <canvas id="c" width="328" height="328" aria-label="Anthony. Tap to poke him."></canvas>
@@ -62,17 +72,28 @@
       <div class="meter"><span>FUN <em id="v1"></em></span><div class="bar"><b id="m1"></b></div></div>
       <div class="meter"><span>REST <em id="v2"></em></span><div class="bar"><b id="m2"></b></div></div>
     </div>
+    <div id="streaks"></div>
   </div>
   <div class="acts">
     <button data-do="feed">Feed</button><button data-do="play">Play</button><button data-do="tickle">Tickle</button>
     <button data-do="poke">Poke</button><button data-do="sleep" id="bSleep">Sleep</button>
   </div>
   <div id="log" aria-live="polite"></div>
-  <form id="f"><input id="t" maxlength="160" autocomplete="off" placeholder="Say something through him"><button>Send</button></form>
+  <form id="f"><button type="button" id="mic" aria-label="Record a voice message for the desk">&#127908;</button><input id="t" maxlength="160" autocomplete="off" placeholder="Say something through him"><button>Send</button></form>
 </main>
 <div id="setup" hidden>
   <h2>Anthony</h2>
   <p>This app needs its private link. Open the install link you were sent once, and it will remember.</p>
+</div>
+<div id="who" hidden>
+  <h2>Who are you?</h2>
+  <p>So everyone can see who did what. This phone remembers your answer.</p>
+  <div class="names">
+    <button type="button" data-name="Dad">Dad</button><button type="button" data-name="Mom">Mom</button>
+    <button type="button" data-name="Anthony">Anthony</button><button type="button" data-name="Michael">Michael</button>
+  </div>
+  <p>Someone else?</p>
+  <form id="other"><input id="otherName" maxlength="16" autocomplete="off" placeholder="Type your name" aria-label="Your name"><button>OK</button></form>
 </div>
 
 <script>
@@ -88,8 +109,28 @@ const cfg = (() => {
   try { return JSON.parse(localStorage.getItem("cfg")); } catch (e) { return null; }
 })();
 const $ = id => document.getElementById(id);
-if (!cfg) $("setup").hidden = false; else $("app").hidden = false;
-const OWNER = cfg ? cfg.o : "";
+const OWNER = "Michael";   // the desk is always his
+
+// ---------------------------------------------------------------- who is holding this phone (kept on this phone)
+// Everyone picks a name once. It travels with everything they do, so the desk and the other
+// phones can show who did what. It is a label, not a login: anyone with the link can pick any name.
+let me = localStorage.getItem("who") || "";
+const cleanName = s => (s || "").replace(/[^\x20-\x7e]/g, "").trim().slice(0, 16);
+function askWho() {
+  $("app").hidden = true; $("who").hidden = false;
+  document.querySelectorAll("#who [data-name]").forEach(b => b.classList.toggle("on", b.dataset.name === me));
+}
+function setWho(name) {
+  name = cleanName(name);
+  if (!name) return;
+  me = name; localStorage.setItem("who", me);
+  $("who").hidden = true; $("app").hidden = false; $("me").textContent = "You: " + me;
+  if (started) renderLog(); else start();
+}
+// whose entry is it: mine, the desk's, or another phone's
+const isMine = e => e.by === "b" && (!e.p || e.p === me);
+const nameOf = e => e.by === "d" ? OWNER : e.p || "Someone";
+const label = e => isMine(e) ? "You" : e.by === "d" && me === OWNER ? "Your desk" : nameOf(e);
 
 // ---------------------------------------------------------------- the character (same data and timings as the desk's anthony.h)
 const ROWS = ["..KKKKKKK","KKHHhhhHHKK","KHHhhhHHHHHHK","KHHhhHHHHHHHHHK","KHHHHHHHHHHHHHK","KHHHSSSSSSSHHHK","KHHSSSSSSSSSHHK","KSHSKKKSSSKKKSHSK",
@@ -296,7 +337,7 @@ function parse() {
 }
 async function publish(obj) {
   if (!relayUp || ws.readyState !== 1) return false;
-  obj.f = "a"; obj.t = Math.floor(Date.now() / 1000); obj.n = crypto.getRandomValues(new Uint32Array(1))[0];
+  obj.f = "a"; obj.p = me; obj.t = Math.floor(Date.now() / 1000); obj.n = crypto.getRandomValues(new Uint32Array(1))[0];
   ws.send(packet(0x30, [...str(cfg.t + "/c"), ...enc.encode(await seal(obj))]));
   return true;
 }
@@ -309,7 +350,7 @@ function showLink() {
   const live = deskLive(), el = $("link");
   el.className = live ? "live" : "";
   el.lastChild.textContent = live ? "Live" : !relayUp ? "Connecting" : deskAt ? "Desk offline" : "Waiting for desk";
-  document.querySelectorAll(".acts button").forEach(b => b.disabled = !live);
+  document.querySelectorAll(".acts button, #mic").forEach(b => b.disabled = !live && !(b.id === "mic" && recorder));
 }
 function applyState(d) {
   if (typeof d.fed !== "number") return;
@@ -320,6 +361,43 @@ function applyState(d) {
   $("day").textContent = d.day ? "\u00b7 day " + d.day : "";
   $("now").textContent = d.music && d.title ? `\u266a ${OWNER} is playing ${d.title}${d.artist ? " \u2013 " + d.artist : ""}` : "";
   $("bSleep").textContent = pet.asleep ? "Wake" : "Sleep";
+  if (d.vk && d.vk !== vapidKey) { vapidKey = d.vk; pushState(); }
+  if (Array.isArray(d.sk)) {   // streaks: days in a row each person has visited him
+    const box = $("streaks"); box.textContent = "";
+    d.sk.slice().sort((a, b) => b.n - a.n).forEach((s, i) => {
+      if (i) box.append(" \u00b7 ");
+      const mine = s.p.toLowerCase() === me.toLowerCase() && me !== OWNER;
+      const b = document.createElement(mine ? "b" : "span");
+      b.textContent = `${mine ? "You" : s.p} \ud83d\udd25 ${s.n} day${s.n === 1 ? "" : "s"}`; box.append(b);
+    });
+  }
+}
+// ---------------------------------------------------------------- notifications while the app is closed
+// The phone gets an address at its browser's push service and a key pair of its own, and gives
+// both to the desk over the sealed link. The desk then encrypts each notification to that key,
+// so the push service only carries it. vapidKey is the desk's public signing key (in its state).
+let vapidKey = "";
+const b64url = buf => b64(new Uint8Array(buf)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const sendSub = sub => { const j = sub.toJSON(); publish({ k: "sub", e: j.endpoint, pk: j.keys.p256dh, a: j.keys.auth, s: location.origin + location.pathname }); };
+async function pushState() {   // already on: remind the desk (it may have lost its list). Otherwise offer the button.
+  const bell = $("bell");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window) || !vapidKey) { bell.hidden = true; return; }
+  try {
+    const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+    if (sub && Notification.permission === "granted") {
+      const k = sub.options.applicationServerKey;
+      if (k && b64url(k) !== vapidKey) { await sub.unsubscribe(); bell.hidden = false; return; }   // the desk has a new key: start over
+      sendSub(sub); bell.hidden = true;
+    } else bell.hidden = false;
+  } catch (e) { bell.hidden = true; }
+}
+async function pushOn() {
+  try {
+    if (await Notification.requestPermission() !== "granted") { setSay("Notifications are blocked for this app in the phone's settings."); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64(vapidKey.replace(/-/g, "+").replace(/_/g, "/")) });
+    sendSub(sub); $("bell").hidden = true; setSay("Notifications are on.");
+  } catch (e) { setSay("Notifications could not be turned on here."); }
 }
 function onDesk(d) {
   if (d.f !== "d") return;
@@ -366,16 +444,60 @@ function voicePart(d) {
   if (fetching === d.id) fetchAt = Date.now();
   if (p.filter(Boolean).length < d.of) return;
   delete parts[d.id];
-  try {
-    const ids = JSON.parse(localStorage.getItem("clips") || "[]").filter(i => i !== d.id); ids.push(d.id);
-    while (ids.length > 5) localStorage.removeItem("clip-" + ids.shift());
-    localStorage.setItem("clip-" + d.id, p.join("|")); localStorage.setItem("clips", JSON.stringify(ids));
-  } catch (e) {}
+  keepClip(d.id, p.join("|"));
   const asked = fetching === d.id;
   if (asked) fetching = 0;
   renderLog();
   if (playWhenHere === d.id) { playWhenHere = 0; playClip(d.id); }
   else if (!asked) { blip(SOUND.msg); setSay(`${OWNER} sent a voice message.`); if (navigator.vibrate) navigator.vibrate(60); }
+}
+function keepClip(id, joined) {   // the newest five stay on this phone
+  try {
+    const ids = JSON.parse(localStorage.getItem("clips") || "[]").filter(i => i !== id); ids.push(id);
+    while (ids.length > 5) localStorage.removeItem("clip-" + ids.shift());
+    localStorage.setItem("clip-" + id, joined); localStorage.setItem("clips", JSON.stringify(ids));
+  } catch (e) {}
+}
+
+// ---------------------------------------------------------------- a voice clip from this phone to the desk
+// Tap the microphone, talk (up to 10 s), tap again. The recording is brought down to the same
+// 8 kHz mu-law the desk uses and sent in sealed pieces small enough for the desk to take.
+const PIECE = 1500;
+let recorder = null, recStream = null, recTimer = 0;
+const muLaw = v => { const s = v < 0 ? 0x80 : 0; if (s) v = -v; v = Math.min(v, 32635) + 0x84; let e = 7; for (let m = 0x4000; !(v & m) && e > 0; m >>= 1) e--; return ~(s | (e << 4) | ((v >> (e + 3)) & 15)) & 255; };
+const micShow = () => { $("mic").textContent = recorder ? "\u25a0" : "\ud83c\udfa4"; $("mic").classList.toggle("rec", !!recorder); };
+async function micToggle() {
+  if (recorder) { recorder.stop(); return; }
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume();
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) { setSay("This app is not allowed to use the microphone."); return; }
+  const chunks = [];
+  recorder = new MediaRecorder(recStream);
+  recorder.ondataavailable = e => chunks.push(e.data);
+  recorder.onstop = async () => {
+    clearTimeout(recTimer); recStream.getTracks().forEach(t => t.stop()); recorder = null; micShow();
+    try { await sendVoice(await audio.decodeAudioData(await new Blob(chunks).arrayBuffer())); }
+    catch (e) { setSay("That recording did not work. Try again."); }
+  };
+  recorder.start(); micShow(); setSay("Recording\u2026 tap the square to send.");
+  recTimer = setTimeout(() => recorder && recorder.stop(), 10000);
+}
+async function sendVoice(sound) {   // sound: an AudioBuffer at any rate
+  const n = Math.min(80000, Math.floor(sound.duration * 8000));
+  if (n < 3200) { setSay("Too short. Tap, talk, tap again."); return; }
+  const off = new OfflineAudioContext(1, n, 8000), src = off.createBufferSource();
+  src.buffer = sound; src.connect(off.destination); src.start();
+  const f = (await off.startRendering()).getChannelData(0);
+  let peak = 1e-4; for (const v of f) peak = Math.max(peak, Math.abs(v));
+  const g = Math.min(16, 0.73 / peak), bytes = new Uint8Array(n);   // even out quiet recordings, like the desk does
+  for (let i = 0; i < n; i++) bytes[i] = muLaw(Math.round(f[i] * g * 32767));
+  const id = (crypto.getRandomValues(new Uint32Array(1))[0] | 1) >>> 0, of = Math.ceil(n / PIECE), pieces = [];
+  for (let i = 0; i < of; i++) pieces.push(b64(bytes.subarray(i * PIECE, (i + 1) * PIECE)));
+  keepClip(id, pieces.join("|"));
+  log.push({ id, at: Math.floor(Date.now() / 1000), by: "b", kind: "v", x: String(Math.max(1, Math.round(n / 8000))), p: me, wait: true }); saveLog(); renderLog();
+  $("log").scrollTop = $("log").scrollHeight; setSay("Sending your voice message\u2026");
+  for (let i = 0; i < of; i++) { await publish({ k: "vc", id, i, of, d: pieces[i] }); await new Promise(r => setTimeout(r, 70)); }
 }
 function playClip(id) {
   const saved = localStorage.getItem("clip-" + id);
@@ -390,14 +512,14 @@ function playClip(id) {
   return true;
 }
 function react(d) {   // something just happened: show it on our copy too
-  const now = performance.now(), mine = d.by === "b", who = mine ? "You" : OWNER;
+  const now = performance.now(), mine = isMine(d), who = nameOf(d);
   if (d.kind === "v") return;   // announced when its sound has arrived (voicePart)
-  if (d.kind === "m") { if (!mine) { setSay(`${OWNER}: \u201c${d.x}\u201d`); pet.start(ACT.NOD, now, `${OWNER}: \u201c${d.x}\u201d`); blip(SOUND.msg); if (navigator.vibrate) navigator.vibrate(60); } return; }
+  if (d.kind === "m") { if (!mine) { setSay(`${who}: \u201c${d.x}\u201d`); pet.start(ACT.NOD, now, `${who}: \u201c${d.x}\u201d`); blip(SOUND.msg); if (navigator.vibrate) navigator.vibrate(60); } return; }
   const wasAsleep = pet.asleep, w = d.x;
   blip(SOUND[w] || SOUND.poke);
   if (w === "sleep") { pet.start(ACT.SLEEP, now); return; }
-  if (w === "wake" || wasAsleep) { pet.asleep = false; pet.start(ACT.WAKE, now, mine ? null : `Mm? ${OWNER} woke me.`); return; }
-  if (w === "feed") pet.start(ACT.EAT, now, mine ? null : `A donut from ${OWNER}.`);
+  if (w === "wake" || wasAsleep) { pet.asleep = false; pet.start(ACT.WAKE, now, mine ? null : `Mm? ${who} woke me.`); return; }
+  if (w === "feed") pet.start(ACT.EAT, now, mine ? null : `A donut from ${who}.`);
   else if (w === "play") pet.start(ACT.PLAY, now);
   else if (w === "poke") pet.start(ACT.POKE, now);
   else if (w === "tickle") pet.start(ACT.TICKLE, now, ["Hahaha! Stop!", "Hee hee! No!", "Okay okay okay!", "Not the ribs!"][Math.floor(Math.random() * 4)]);
@@ -408,7 +530,7 @@ const TEXT = { feed:"fed him a donut", play:"played catch", poke:"poked him", ti
 function addLog(d) {   // returns true when it is new
   const old = log.find(e => e.id === d.id);
   if (old) { if (old.wait) { old.wait = false; old.at = d.at; saveLog(); renderLog(); } return false; }
-  log.push({ id: d.id, at: d.at, by: d.by, kind: d.kind, x: d.x });
+  log.push({ id: d.id, at: d.at, by: d.by, kind: d.kind, x: d.x, p: d.p });
   log.sort((a, b) => a.at - b.at); if (log.length > 300) log = log.slice(-300);
   saveLog(); renderLog();
   // a clip being recorded right now is on its way; an older one has to be asked for
@@ -425,10 +547,10 @@ function renderLog() {
   const box = $("log"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   box.textContent = "";
   for (const e of log) {
-    const el = document.createElement("div"), mine = e.by === "b";
+    const el = document.createElement("div"), mine = isMine(e);
     if (e.kind === "m") {
       el.className = "msg " + (mine ? "me" : "him") + (e.wait ? " wait" : ""); el.textContent = e.x;
-      const s = document.createElement("small"); s.textContent = e.wait ? "waiting for the desk\u2026" : (mine ? "" : OWNER + " \u00b7 ") + when(e.at); el.appendChild(s);
+      const s = document.createElement("small"); s.textContent = e.wait ? "waiting for the desk\u2026" : (mine ? "" : label(e) + " \u00b7 ") + when(e.at); el.appendChild(s);
     } else if (e.kind === "v") {
       const have = haveClip(e.id), lost = !have && gone[e.id];
       el.className = "msg " + (mine ? "me" : "him") + (have ? " clip" : " wait");
@@ -441,8 +563,9 @@ function renderLog() {
         try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch (err) {}
         playWhenHere = e.id; wantClip(e.id, true);
       };
-      const s = document.createElement("small"); s.textContent = OWNER + " \u00b7 " + when(e.at); el.appendChild(s);
-    } else { el.className = "ev"; el.textContent = `${mine ? "You" : OWNER} ${TEXT[e.x] || e.x} \u00b7 ${when(e.at)}`; }
+      const s = document.createElement("small");
+      s.textContent = e.wait ? (Date.now() / 1000 - e.at > 60 ? "not delivered" : "sending\u2026") : label(e) + " \u00b7 " + when(e.at); el.appendChild(s);
+    } else { el.className = "ev"; el.textContent = `${label(e)} ${TEXT[e.x] || e.x} \u00b7 ${when(e.at)}`; }
     box.appendChild(el);
   }
   if (atEnd) box.scrollTop = box.scrollHeight;
@@ -461,12 +584,21 @@ $("f").onsubmit = e => {
   if (!x) return;
   $("t").value = "";
   const id = crypto.getRandomValues(new Uint32Array(1))[0], now = Date.now() / 1000;
-  log.push({ id, at: Math.floor(now), by: "b", kind: "m", x, wait: true, tried: now }); saveLog(); renderLog();
+  log.push({ id, at: Math.floor(now), by: "b", kind: "m", x, p: me, wait: true, tried: now }); saveLog(); renderLog();
   $("log").scrollTop = $("log").scrollHeight;
   publish({ k: "msg", id, x });
 };
 
-if (cfg) (async () => {
+document.querySelectorAll("#who [data-name]").forEach(b => b.onclick = () => setWho(b.dataset.name));
+$("other").onsubmit = e => { e.preventDefault(); setWho($("otherName").value); };
+$("me").onclick = askWho;
+$("mic").onclick = micToggle;
+$("bell").onclick = pushOn;
+
+let started = false;
+async function start() {   // once the phone has its link and its owner has said who they are
+  if (started) return;
+  started = true;
   key = await crypto.subtle.importKey("raw", hexBytes(cfg.k), "AES-GCM", false, ["encrypt", "decrypt"]);
   renderLog(); $("log").scrollTop = $("log").scrollHeight; showLink();
   requestAnimationFrame(frame);
@@ -474,7 +606,10 @@ if (cfg) (async () => {
   setInterval(showLink, 15000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && relayUp) publish({ k: "hi" }); });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-})();
+}
+if (!cfg) $("setup").hidden = false;
+else if (!me) askWho();
+else { $("app").hidden = false; $("me").textContent = "You: " + me; start(); }
 </script>
 </body>
 </html>
