@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Anthony</title>
+<style>
+  :root { --bg:#0b0d10; --panel:#15181d; --edge:#23272e; --text:#e8eaed; --dim:#8a9099; --acc:#7cc4ff; --warn:#ffb86b; --ok:#5cd68a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display:flex; justify-content:center; }
+  main { width:100%; max-width:480px; min-height:100%; display:flex; flex-direction:column; padding:14px 16px calc(12px + env(safe-area-inset-bottom)); gap:12px; }
+  header { display:flex; align-items:baseline; gap:10px; }
+  h1 { font-size:26px; margin:0; font-weight:650; letter-spacing:-.01em; }
+  #day { color:var(--dim); }
+  #link { margin-left:auto; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); display:flex; align-items:center; gap:6px; }
+  #link i { width:8px; height:8px; border-radius:50%; background:var(--edge); display:inline-block; }
+  #link.live { color:var(--ok); } #link.live i { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  .stage { position:relative; background:var(--panel); border:1px solid var(--edge); border-radius:18px; padding:12px; display:flex; flex-direction:column; align-items:center; }
+  #say { min-height:44px; max-width:100%; background:var(--bg); border:1px solid var(--edge); border-radius:14px; padding:9px 14px; color:var(--text); text-align:center; overflow-wrap:anywhere; }
+  #say:after { content:""; display:block; }
+  canvas { width:min(100%, 328px); aspect-ratio:1; image-rendering:pixelated; image-rendering:crisp-edges; touch-action:manipulation; cursor:pointer; border-radius:12px; }
+  #now { font-size:13px; color:var(--dim); min-height:18px; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+  .meters { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; width:100%; margin-top:6px; }
+  .meter span { font-size:11px; letter-spacing:.08em; color:var(--dim); display:flex; justify-content:space-between; }
+  .bar { height:8px; border-radius:4px; background:var(--edge); overflow:hidden; margin-top:4px; }
+  .bar b { display:block; height:100%; width:0; background:var(--acc); border-radius:4px; transition:width .5s; }
+  .bar b.low { background:var(--warn); }
+  .acts { display:grid; grid-template-columns:repeat(5, 1fr); gap:8px; }
+  button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--edge); border-radius:12px; padding:11px 0; touch-action:manipulation; }
+  button:active { background:var(--edge); }
+  button:disabled { color:var(--dim); opacity:.55; }
+  #log { flex:1; min-height:150px; max-height:38vh; overflow-y:auto; display:flex; flex-direction:column; gap:6px; padding:2px; }
+  .ev { align-self:center; font-size:12px; color:var(--dim); text-align:center; }
+  .msg { max-width:82%; padding:8px 12px; border-radius:14px; overflow-wrap:anywhere; }
+  .msg small { display:block; font-size:11px; color:var(--dim); margin-top:2px; }
+  .msg.me { align-self:flex-end; background:#1d3a52; border-bottom-right-radius:4px; }
+  .msg.him { align-self:flex-start; background:var(--panel); border:1px solid var(--edge); border-bottom-left-radius:4px; }
+  .msg.wait { opacity:.6; }
+  .msg.clip { cursor:pointer; border-color:var(--acc); }
+  form { display:flex; gap:8px; }
+  input { flex:1; min-width:0; font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--edge); border-radius:12px; padding:11px 14px; outline:none; }
+  input:focus { border-color:var(--acc); }
+  form button { padding:11px 18px; background:var(--acc); color:#06121c; border:0; font-weight:600; }
+  #setup { margin:auto; text-align:center; color:var(--dim); max-width:320px; }
+  #setup h2 { color:var(--text); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main id="app" hidden>
+  <header><h1>Anthony</h1><span id="day"></span><span id="link"><i></i><span>Connecting</span></span></header>
+  <div class="stage">
+    <div id="say">&hellip;</div>
+    <canvas id="c" width="328" height="328" aria-label="Anthony. Tap to poke him."></canvas>
+    <div id="now"></div>
+    <div class="meters">
+      <div class="meter"><span>FED <em id="v0"></em></span><div class="bar"><b id="m0"></b></div></div>
+      <div class="meter"><span>FUN <em id="v1"></em></span><div class="bar"><b id="m1"></b></div></div>
+      <div class="meter"><span>REST <em id="v2"></em></span><div class="bar"><b id="m2"></b></div></div>
+    </div>
+  </div>
+  <div class="acts">
+    <button data-do="feed">Feed</button><button data-do="play">Play</button><button data-do="tickle">Tickle</button>
+    <button data-do="poke">Poke</button><button data-do="sleep" id="bSleep">Sleep</button>
+  </div>
+  <div id="log" aria-live="polite"></div>
+  <form id="f"><input id="t" maxlength="160" autocomplete="off" placeholder="Say something through him"><button>Send</button></form>
+</main>
+<div id="setup" hidden>
+  <h2>Anthony</h2>
+  <p>This app needs its private link. Open the install link you were sent once, and it will remember.</p>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------- settings (from the install link, kept on this phone)
+// Link form:  …/#t=<channel>&k=<64 hex key>&o=<name of the desk's owner>&h=<relay host>
+const cfg = (() => {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get("t") && /^[0-9a-f]{64}$/i.test(h.get("k") || "")) {
+    localStorage.setItem("cfg", JSON.stringify({ t: h.get("t"), k: h.get("k"), o: h.get("o") || "Your brother", h: h.get("h") || "broker.hivemq.com" }));
+    history.replaceState(null, "", location.pathname);   // keep the key out of the address bar and of screenshots
+  }
+  try { return JSON.parse(localStorage.getItem("cfg")); } catch (e) { return null; }
+})();
+const $ = id => document.getElementById(id);
+if (!cfg) $("setup").hidden = false; else $("app").hidden = false;
+const OWNER = cfg ? cfg.o : "";
+
+// ---------------------------------------------------------------- the character (same data and timings as the desk's anthony.h)
+const ROWS = ["..KKKKKKK","KKHHhhhHHKK","KHHhhhHHHHHHK","KHHhhHHHHHHHHHK","KHHHHHHHHHHHHHK","KHHHSSSSSSSHHHK","KHHSSSSSSSSSHHK","KSHSKKKSSSKKKSHSK",
+  "KSSSSEWSSSEWSSSSK","KSSSSEESSSEESSSSK","KSSBBSSSSSSSBBSSK","KSSSSSMMMSSSSSK","KsSSSSSSSSSsK","KKsssssssKK","KKKKKCCKsssKCCKKKKK","KCCCCCCcKTTTTTKcCCCCCCK",
+  "KCCCCCCcKTTTKTTTKcCCCCCCK","KCCCCCCKTTKSsSKTTKCCCCCCK","KCCcCCCKTTKSsSKTTKCCCcCCK","KCCcCCCKTTKSsSKTTKCCCcCCK","KCCcCCCKTKSSsSSKTKCCCcCCK","KCCcCCKKKSSSsSSSKKKCCcCCK",
+  "KCCCCCKJKSSKtKwSKJKCCCCCK","KKCCCKJJKSKtttKSKJJKCCCKK","KKKKKjJJJKKtttKKJJJjKKKKK","KjjjjJKKKKKJjjjjK","KKKKKKKKKKKKKKK"];
+const PAL = { K:"#0a0b0d", H:"#23272f", h:"#566071", S:"#f1c9a3", s:"#d6a17a", E:"#1b1310", W:"#ffffff", B:"#f0a58f", M:"#8a5442", C:"#2b313b", c:"#4d5666", T:"#e6e9ed", t:"#b9bfc8", J:"#5d6e8a", j:"#47556c", w:"#cfd6de" };
+const SW = 25, HEAD = 14, U = 41, S = 8;
+const body = [], hands = [], head = [];
+ROWS.forEach((row, y) => {
+  const off = Math.floor((SW - row.length) / 2);
+  [...row].forEach((ch, i) => {
+    if (ch === ".") return;
+    const x = off + i;
+    if (y < HEAD) { const feature = "EWM".includes(ch) || (y === 7 && ch === "K" && x > 4 && x < 20); head.push({ x, y, c: PAL[feature ? "S" : ch] }); }
+    else if (y >= 16 && y <= 20 && x >= 9 && x <= 15 && "KSs".includes(ch)) { body.push({ x, y, c: PAL.T }); hands.push({ x, y, c: PAL[ch] }); }
+    else body.push({ x, y, c: PAL[ch] });
+  });
+});
+const ACT = { NONE:0, LOOK:1, TAP:2, STARE:3, SMIRK:4, YAWN:5, SHRUG:6, SHAKE:7, NOD:8, GREET:9, POKE:10, EAT:11, PLAY:12, SLEEP:13, WAKE:14, SHIVER:15, DANCE:16, TICKLE:17 };
+const DUR = [0, 2600, 1520, 3500, 1600, 2250, 1000, 1400, 840, 1620, 1900, 3610, 2600, 2250, 1300, 1600, 2400, 2400];
+const IDLES = [1, 2, 3, 4, 5, 6, 7, 8];
+const newPose = () => ({ eyes:"EO", mouth:"MN", moTall:false, allY:0, headX:0, headY:0, featX:0, browsY:0, browRY:0, handsY:0,
+  donut:false, donutY:0, donutScale:1, ball:false, ballX:0, ballY:0, hearts:false, heartsY:0, bang:false, bangY:0, say:null });
+function pop(t, d) { if (t < 0 || t >= d) return null; const f = t / d; return f < .15 ? 1 : f < .6 ? 0 : f < .8 ? -1 : -2; }
+function yawn(t, p) { if (t < 1900) { p.eyes = "EC"; p.mouth = "MO"; p.moTall = t >= 570; p.headY = t >= 570 ? -1 : 0; } else { p.eyes = "ES"; p.mouth = "MN"; } }
+function actionPose(a, t, p) {
+  let y;
+  switch (a) {
+    case ACT.LOOK: { const d = t < 1300 ? -1 : 1; p.featX = (t % 1300) >= 195 ? d : 0; break; }
+    case ACT.TAP: p.mouth = "MK"; p.handsY = (t % 380) >= 190 ? -1 : 0; break;
+    case ACT.STARE: if (t < 2600) { p.say = "\u2026"; p.eyes = "ES"; p.browsY = t >= 260 ? 1 : 0; } else { p.mouth = "MK"; p.browRY = (t - 2600) >= 180 ? -1 : 0; } break;
+    case ACT.SMIRK: p.mouth = "MK"; p.browRY = t >= 240 ? -1 : 0; break;
+    case ACT.YAWN: yawn(t, p); break;
+    case ACT.SHRUG: p.mouth = "MF"; p.say = "Eh."; p.headY = p.browsY = t >= 200 ? -1 : 0; break;
+    case ACT.SHAKE: if (t < 900) p.headX = [0, -1, 1, -1, 1][Math.floor(t / 180)]; else p.mouth = "MK"; break;
+    case ACT.NOD: p.mouth = "MS"; p.headY = (t % 420) >= 210 ? 1 : 0; break;
+    case ACT.GREET: p.say = "Oh hey. You're here."; p.mouth = "MS";
+      if (t < 1200) { p.browsY = t >= 240 ? -1 : 0; p.allY = (t >= 250 && t < 500) ? -2 : 0; } else p.headY = (t - 1200) >= 210 ? 1 : 0; break;
+    case ACT.POKE:
+      if (t < 900) { p.mouth = "MO"; p.say = "Hey!"; y = pop(t, 900); p.bang = y !== null; p.bangY = y || 0; p.allY = (t >= 225 && t < 450) ? -2 : 0; p.browsY = (t >= 140 && t < 700) ? -1 : 0; }
+      else { p.mouth = "MK"; p.say = "Do you mind?"; p.browsY = (t - 900) >= 200 ? 1 : 0; } break;
+    case ACT.EAT: {
+      p.say = "Ooh, a donut."; p.mouth = "MS";
+      if (t < 650) { p.donut = true; p.donutY = [9, 6, 3][Math.min(Math.floor(t / 217), 2)]; break; }
+      const tb = t - 650;
+      if (tb < 1560) { const i = Math.floor(tb / 520), s = tb % 520; p.donut = true; p.eyes = "EC";
+        if (s < 300) { p.mouth = "MO"; p.headY = s >= 150 ? 1 : 0; p.donutScale = 1 - .28 * i; } else { p.mouth = "MN"; p.donutScale = 1 - .28 * (i + 1); } }
+      else { p.eyes = "EC"; p.mouth = "MS"; p.say = "Mmm."; y = pop(t - 2210, 1400); p.hearts = y !== null; p.heartsY = y || 0; }
+      break; }
+    case ACT.PLAY:
+      if (t < 1500) { const P = [[0,0],[-5,12],[-9,3],[-12,13],[-16,7],[-18,15]], seg = Math.floor(t / 300), k = Math.floor((t % 300) / 100) / 3;
+        p.say = "Catch!"; p.mouth = "MO"; p.ball = true; p.ballX = P[seg][0] + (P[seg + 1][0] - P[seg][0]) * k; p.ballY = P[seg][1] + (P[seg + 1][1] - P[seg][1]) * k;
+        p.featX = [0, 1, 0, -1][Math.floor(t / 375)]; }
+      else { const tt = t - 1500; p.eyes = "EC"; p.mouth = "MS"; p.say = "Ha. Again."; p.allY = (tt < 900 && (tt % 450) >= 225) ? -2 : 0; y = pop(tt, 1100); p.hearts = y !== null; p.heartsY = y || 0; }
+      break;
+    case ACT.SLEEP: if (t < 50) p.say = "Getting sleepy\u2026"; yawn(t, p); break;
+    case ACT.WAKE: p.say = "Mm. I'm up."; p.eyes = "EC"; p.mouth = "MO"; p.allY = t >= 390 ? -1 : 0; break;
+    case ACT.SHIVER: p.say = "Brr."; p.mouth = "MF"; p.headX = Math.floor(t / 80) % 2 ? 1 : -1; p.browsY = -1; break;
+    case ACT.DANCE: p.mouth = "MS"; p.eyes = "EC"; p.allY = (t % 400) >= 200 ? -1 : 0; p.headX = (t % 800) >= 400 ? 1 : -1; p.handsY = (t % 400) >= 200 ? -1 : 0; break;
+    case ACT.TICKLE:
+      if (t < 1700) { p.eyes = "EC"; p.mouth = "MO"; p.moTall = (t % 300) >= 150; p.headX = Math.floor(t / 90) % 2 ? 1 : -1; p.allY = (t % 260) >= 130 ? -1 : 0; p.handsY = Math.floor(t / 90) % 2 ? -1 : 0; }
+      else { p.eyes = "EC"; p.mouth = "MS"; y = pop(t - 1700, 700); p.hearts = y !== null; p.heartsY = y || 0; }
+      break;
+  }
+}
+const pet = { act:0, t0:0, nextIdle:3000, asleep:false, fed:60, fun:45, rest:80, cold:false, music:false, needSay:null, say:"\u2026", known:false,
+  lowest() { return Math.min(this.fed, this.fun, this.rest); },
+  start(a, now, line) { this.act = a; this.t0 = now; this.needSay = line || null; },
+  base(p) { if (this.asleep) { p.eyes = "ES"; p.headY = 1; return; } const m = this.lowest(); if (m < 25) p.mouth = "MF"; else if (m >= 70) p.mouth = "MS"; },
+  pickIdle() {
+    const m = this.lowest(), r = () => Math.random() * 100;
+    if (m < 25 && r() < 55) { this.needSay = m === this.fed ? "I'm hungry." : m === this.fun ? "I'm bored." : "So tired."; return m === this.rest ? ACT.YAWN : ACT.SHRUG; }
+    if (this.music && r() < 50) return ACT.DANCE;
+    if (this.cold && r() < 25) return ACT.SHIVER;
+    return IDLES[Math.floor(Math.random() * IDLES.length)];
+  },
+  update(now) {
+    let p = newPose(); this.base(p);
+    if (this.act) {
+      const t = now - this.t0;
+      if (t >= DUR[this.act]) { if (this.act === ACT.SLEEP) { this.asleep = true; setSay("zzz\u2026"); } this.act = 0; this.needSay = null; this.nextIdle = now + 3500 + Math.random() * 4500; p = newPose(); this.base(p); }
+      else { actionPose(this.act, t, p); if (this.needSay) p.say = this.needSay; }
+    } else if (!this.asleep && now > this.nextIdle) { this.needSay = null; const a = this.pickIdle(); this.act = a; this.t0 = now; }
+    if (p.say) setSay(p.say);
+    return p;
+  } };
+function setSay(s) { if (pet.say !== s) { pet.say = s; $("say").textContent = s; } }
+
+const ctx = $("c").getContext("2d");
+const cells = new Array(U * U);
+function rect(ux, uy, w, h, c) {
+  const x0 = Math.round(ux + 8), y0 = Math.round(uy + 13), x1 = Math.max(x0 + 1, Math.round(ux + w + 8)), y1 = Math.max(y0 + 1, Math.round(uy + h + 13));
+  for (let y = Math.max(y0, 0); y < Math.min(y1, U); y++) for (let x = Math.max(x0, 0); x < Math.min(x1, U); x++) cells[y * U + x] = c;
+}
+function bits(x0, y0, rows, c, dy = 0, scale = 1, cx = 0, cy = 0) {
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== "X") return;
+    let ux = x0 + x, uy = y0 + y + dy; if (scale !== 1) { ux = cx + (ux - cx) * scale; uy = cy + (uy - cy) * scale; } rect(ux, uy, scale, scale, c); }));
+}
+function draw(p, now) {
+  cells.fill(null);
+  const asleep = pet.asleep, bob = (now % (asleep ? 3200 : 1600)) >= (asleep ? 1600 : 800) ? 1 : 0, ay = p.allY;
+  for (const b of body) rect(b.x, b.y + ay, 1, 1, b.c);
+  for (const b of hands) rect(b.x, b.y + ay + p.handsY, 1, 1, b.c);
+  const hx = p.headX, hy = ay + p.headY + bob;
+  for (const b of head) rect(b.x + hx, b.y + hy, 1, 1, b.c);
+  const fx = hx + p.featX, fy = hy, K = PAL.K, E = PAL.E, W = PAL.W, M = PAL.M, SK = PAL.S, MO = "#5b2d25";
+  rect(8 + fx, 7 + fy + p.browsY, 3, 1, K); rect(14 + fx, 7 + fy + p.browsY + p.browRY, 3, 1, K);
+  if (p.eyes === "EO") {
+    rect(9 + fx, 8 + fy, 1, 2, E); rect(10 + fx, 9 + fy, 1, 1, E); rect(10 + fx, 8 + fy, 1, 1, W);
+    rect(14 + fx, 8 + fy, 1, 2, E); rect(15 + fx, 9 + fy, 1, 1, E); rect(15 + fx, 8 + fy, 1, 1, W);
+    const ph = now % 4600; if (ph >= 4370 && ph < 4508) { rect(9 + fx, 8 + fy, 2, 1, SK); rect(14 + fx, 8 + fy, 2, 1, SK); }
+  } else if (p.eyes === "EC") { rect(9 + fx, 8 + fy, 2, 1, E); rect(14 + fx, 8 + fy, 2, 1, E); }
+  else { rect(9 + fx, 9 + fy, 2, 1, E); rect(14 + fx, 9 + fy, 2, 1, E); }
+  if (p.mouth === "MO") { if (p.moTall) rect(11 + fx, 10.5 + fy, 3, 3, MO); else rect(11 + fx, 11 + fy, 3, 2, MO); }
+  else { rect(11 + fx, 11 + fy, 3, 1, M);
+    if (p.mouth === "MS") { rect(10 + fx, 10 + fy, 1, 1, M); rect(14 + fx, 10 + fy, 1, 1, M); }
+    if (p.mouth === "MK") rect(14 + fx, 10 + fy, 1, 1, M);
+    if (p.mouth === "MF") { rect(10 + fx, 12 + fy, 1, 1, M); rect(14 + fx, 12 + fy, 1, 1, M); } }
+  if (p.donut && p.donutScale > .01) {
+    bits(10, 11, [".XXX.", "XXXXX", "XX.XX", "XXXXX", ".XXX."], "#d79a5c", p.donutY, p.donutScale, 12.5, 13.5 + p.donutY);
+    bits(11, 12, ["XXX", "X.X", "XXX"], "#f2a0c0", p.donutY, p.donutScale, 12.5, 13.5 + p.donutY);
+    bits(12, 13, ["X"], "#15171b", p.donutY, p.donutScale, 12.5, 13.5 + p.donutY);
+  }
+  if (p.ball) { bits(28 + p.ballX, -9 + p.ballY, [".XX.", "XXXX", "XXXX", ".XX."], "#7cc4ff"); rect(29 + p.ballX, -8 + p.ballY, 1, 1, "#d6ecff"); }
+  if (p.hearts) { bits(21, -8, [".X.X.", "XXXXX", ".XXX.", "..X.."], "#ff7a90", p.heartsY); bits(28, -11, ["X.X", "XXX", ".X."], "#ff9aab", p.heartsY); }
+  if (p.bang) { rect(22, -8 + p.bangY, 2, 5, "#ffb86b"); rect(22, -2 + p.bangY, 2, 2, "#ffb86b"); }
+  if (asleep) {
+    const zx = [20, 24, 28], zy = [-2, -6, -11];
+    for (let i = 0; i < 3; i++) {
+      const ph = ((now + 2700 - i * 900) / 2700) % 1;
+      const a = ph < .25 ? Math.floor(ph / .25 * 4) / 4 : 1 - Math.floor((ph - .25) / .75 * 4) / 4;
+      if (a <= 0) continue;
+      const k = Math.floor(ph * 4) / 4, v = Math.round(0x10 + (0x8a - 0x10) * a);
+      bits(zx[i] + 2 * k, zy[i] - 4 * k, i === 2 ? ["XXXX", "..X.", ".X..", "XXXX"] : ["XXX", ".X.", "XXX"], `rgb(${v},${v + 6},${v + 15})`);
+    }
+  }
+  // background: panel colour, a soft glow behind him, a shadow on the floor
+  ctx.fillStyle = "#15181d"; ctx.fillRect(0, 0, U * S, U * S);
+  const g = ctx.createRadialGradient(20.5 * S, 27 * S, 0, 20.5 * S, 27 * S, 20 * S);
+  g.addColorStop(0, "rgba(74,93,120,.55)"); g.addColorStop(1, "rgba(74,93,120,0)");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, U * S, U * S);
+  ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.beginPath(); ctx.ellipse(20.5 * S, 40 * S, 13 * S, 1.4 * S, 0, 0, 7); ctx.fill();
+  for (let i = 0; i < U * U; i++) if (cells[i]) { ctx.fillStyle = cells[i]; ctx.fillRect((i % U) * S, Math.floor(i / U) * S, S, S); }
+}
+function frame() { const now = performance.now(); draw(pet.update(now), now); requestAnimationFrame(frame); }
+
+// ---------------------------------------------------------------- small sounds (after the first tap; phones need that)
+let audio = null;
+function blip(freqs, len = .09) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    freqs.forEach((f, i) => { const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * len;
+      o.type = "square"; o.frequency.value = f; g.gain.setValueAtTime(.05, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+      o.connect(g).connect(audio.destination); o.start(t); o.stop(t + len); });
+  } catch (e) {}
+}
+const SOUND = { feed:[523, 659, 784], play:[659, 880], poke:[440], tickle:[880, 988, 880, 988], sleep:[523, 392], wake:[392, 523], msg:[784, 1047] };
+
+// ---------------------------------------------------------------- sealing: AES-256-GCM, base64(iv | ciphertext+tag), same as the desk
+let key = null;
+const hexBytes = h => new Uint8Array(h.match(/../g).map(b => parseInt(b, 16)));
+const b64 = u8 => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function seal(obj) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(obj))));
+  const out = new Uint8Array(12 + ct.length); out.set(iv); out.set(ct, 12); return b64(out);
+}
+async function unseal(text) {
+  const raw = unb64(text);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.subarray(0, 12) }, key, raw.subarray(12));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+// ---------------------------------------------------------------- relay: a minimal MQTT 3.1.1 client over a secure WebSocket
+let ws = null, relayUp = false, inbuf = new Uint8Array(0), pinger = 0;
+const enc = new TextEncoder(), dec = new TextDecoder();
+const str = s => { const b = enc.encode(s); return [b.length >> 8, b.length & 255, ...b]; };
+function packet(type, bodyBytes) { const head = [type]; let n = bodyBytes.length; do { let d = n % 128; n = Math.floor(n / 128); head.push(n ? d | 128 : d); } while (n); return new Uint8Array([...head, ...bodyBytes]); }
+function connect() {
+  ws = new WebSocket(`wss://${cfg.h}:8884/mqtt`, "mqtt"); ws.binaryType = "arraybuffer";
+  ws.onopen = () => ws.send(packet(0x10, [...str("MQTT"), 4, 2, 0, 60, ...str("app-" + Math.random().toString(16).slice(2, 10))]));
+  ws.onmessage = e => { const add = new Uint8Array(e.data), m = new Uint8Array(inbuf.length + add.length); m.set(inbuf); m.set(add, inbuf.length); inbuf = m; parse(); };
+  ws.onclose = () => { relayUp = false; clearInterval(pinger); inbuf = new Uint8Array(0); showLink(); setTimeout(connect, 3000); };
+  ws.onerror = () => ws.close();
+}
+function parse() {
+  for (;;) {
+    if (inbuf.length < 2) return;
+    let len = 0, mult = 1, i = 1, b;
+    do { if (i >= inbuf.length) return; b = inbuf[i++]; len += (b & 127) * mult; mult *= 128; } while (b & 128);
+    if (inbuf.length < i + len) return;
+    const type = inbuf[0] >> 4, bodyBytes = inbuf.subarray(i, i + len); inbuf = inbuf.slice(i + len);
+    if (type === 2 && bodyBytes[1] === 0) {   // connected: listen for his state and for what happens, then say hello
+      ws.send(packet(0x82, [0, 1, ...str(cfg.t + "/s"), 0, ...str(cfg.t + "/e"), 0]));
+      relayUp = true; showLink(); clearInterval(pinger); pinger = setInterval(() => ws.readyState === 1 && ws.send(new Uint8Array([0xC0, 0])), 30000);
+      publish({ k: "hi" });
+    } else if (type === 3) {
+      const tl = (bodyBytes[0] << 8) | bodyBytes[1];
+      unseal(dec.decode(bodyBytes.subarray(2 + tl))).then(onDesk).catch(() => {});   // anything not sealed with our key is ignored
+    }
+  }
+}
+async function publish(obj) {
+  if (!relayUp || ws.readyState !== 1) return false;
+  obj.f = "a"; obj.t = Math.floor(Date.now() / 1000); obj.n = crypto.getRandomValues(new Uint32Array(1))[0];
+  ws.send(packet(0x30, [...str(cfg.t + "/c"), ...enc.encode(await seal(obj))]));
+  return true;
+}
+
+// ---------------------------------------------------------------- what the desk tells us
+let deskAt = 0;                                    // when the desk last spoke (its clock, seconds)
+let log = []; try { log = JSON.parse(localStorage.getItem("log")) || []; } catch (e) {}
+const deskLive = () => relayUp && Date.now() / 1000 - deskAt < 400;   // it reports at least every five minutes
+function showLink() {
+  const live = deskLive(), el = $("link");
+  el.className = live ? "live" : "";
+  el.lastChild.textContent = live ? "Live" : !relayUp ? "Connecting" : deskAt ? "Desk offline" : "Waiting for desk";
+  document.querySelectorAll(".acts button").forEach(b => b.disabled = !live);
+}
+function applyState(d) {
+  if (typeof d.fed !== "number") return;
+  pet.fed = d.fed; pet.fun = d.fun; pet.rest = d.rest; pet.cold = !!d.cold; pet.music = !!d.music;
+  if (pet.act !== ACT.SLEEP && pet.act !== ACT.WAKE) pet.asleep = !!d.asleep;
+  if (!pet.known) { pet.known = true; setSay(pet.asleep ? "zzz\u2026" : "Oh hey. You're here."); }
+  [pet.fed, pet.fun, pet.rest].forEach((v, i) => { $("m" + i).style.width = v + "%"; $("m" + i).className = v < 25 ? "low" : ""; $("v" + i).textContent = v; });
+  $("day").textContent = d.day ? "\u00b7 day " + d.day : "";
+  $("now").textContent = d.music && d.title ? `\u266a ${OWNER} is playing ${d.title}${d.artist ? " \u2013 " + d.artist : ""}` : "";
+  $("bSleep").textContent = pet.asleep ? "Wake" : "Sleep";
+}
+function onDesk(d) {
+  if (d.f !== "d") return;
+  if (d.t > deskAt) deskAt = d.t;
+  const fresh = Date.now() / 1000 - d.t < 20;
+  if (d.k === "st") { applyState(d); resend(); }
+  else if (d.k === "ev") {
+    const isNew = addLog(d);
+    if (isNew && fresh) react(d);
+    applyState(d);
+  } else if (d.k === "hist") { (d.items || []).forEach(addLog); }
+  else if (d.k === "vc") voicePart(d);
+  showLink();
+}
+
+// ---------------------------------------------------------------- voice clips from the desk
+// A clip arrives in sealed pieces (8 kHz, G.711 mu-law). The newest five are kept on this phone.
+const parts = {};
+function voicePart(d) {
+  const p = parts[d.id] = parts[d.id] || []; p[d.i] = d.d;
+  if (p.filter(Boolean).length < d.of) return;
+  delete parts[d.id];
+  try {
+    const ids = JSON.parse(localStorage.getItem("clips") || "[]").filter(i => i !== d.id); ids.push(d.id);
+    while (ids.length > 5) localStorage.removeItem("clip-" + ids.shift());
+    localStorage.setItem("clip-" + d.id, p.join("|")); localStorage.setItem("clips", JSON.stringify(ids));
+  } catch (e) {}
+  renderLog();
+  if (Date.now() / 1000 - d.t < 30) { blip(SOUND.msg); setSay(`${OWNER} sent a voice message.`); if (navigator.vibrate) navigator.vibrate(60); }
+}
+function playClip(id) {
+  const saved = localStorage.getItem("clip-" + id);
+  if (!saved) return false;
+  const chunks = saved.split("|").map(unb64), n = chunks.reduce((a, c) => a + c.length, 0);
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  const buf = audio.createBuffer(1, n, 8000), out = buf.getChannelData(0);
+  let o = 0;
+  for (const c of chunks) for (const b of c) { const u = ~b & 255, s = ((((u & 15) << 3) + 0x84) << ((u >> 4) & 7)) - 0x84; out[o++] = (u & 0x80 ? -s : s) / 32768; }
+  const src = audio.createBufferSource(); src.buffer = buf; src.connect(audio.destination); src.start();
+  return true;
+}
+function react(d) {   // something just happened: show it on our copy too
+  const now = performance.now(), mine = d.by === "b", who = mine ? "You" : OWNER;
+  if (d.kind === "v") return;   // announced when its sound has arrived (voicePart)
+  if (d.kind === "m") { if (!mine) { setSay(`${OWNER}: \u201c${d.x}\u201d`); pet.start(ACT.NOD, now, `${OWNER}: \u201c${d.x}\u201d`); blip(SOUND.msg); if (navigator.vibrate) navigator.vibrate(60); } return; }
+  const wasAsleep = pet.asleep, w = d.x;
+  blip(SOUND[w] || SOUND.poke);
+  if (w === "sleep") { pet.start(ACT.SLEEP, now); return; }
+  if (w === "wake" || wasAsleep) { pet.asleep = false; pet.start(ACT.WAKE, now, mine ? null : `Mm? ${OWNER} woke me.`); return; }
+  if (w === "feed") pet.start(ACT.EAT, now, mine ? null : `A donut from ${OWNER}.`);
+  else if (w === "play") pet.start(ACT.PLAY, now);
+  else if (w === "poke") pet.start(ACT.POKE, now);
+  else if (w === "tickle") pet.start(ACT.TICKLE, now, ["Hahaha! Stop!", "Hee hee! No!", "Okay okay okay!", "Not the ribs!"][Math.floor(Math.random() * 4)]);
+}
+
+// ---------------------------------------------------------------- shared history (kept on this phone)
+const TEXT = { feed:"fed him a donut", play:"played catch", poke:"poked him", tickle:"tickled him", sleep:"sent him to bed", wake:"woke him up" };
+function addLog(d) {   // returns true when it is new
+  const old = log.find(e => e.id === d.id);
+  if (old) { if (old.wait) { old.wait = false; old.at = d.at; saveLog(); renderLog(); } return false; }
+  log.push({ id: d.id, at: d.at, by: d.by, kind: d.kind, x: d.x });
+  log.sort((a, b) => a.at - b.at); if (log.length > 300) log = log.slice(-300);
+  saveLog(); renderLog(); return true;
+}
+const saveLog = () => localStorage.setItem("log", JSON.stringify(log));
+function when(at) {
+  const d = new Date(at * 1000), today = new Date().toDateString() === d.toDateString();
+  return (today ? "" : d.toLocaleDateString([], { month: "short", day: "numeric" }) + ", ") + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+function renderLog() {
+  const box = $("log"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  box.textContent = "";
+  for (const e of log) {
+    const el = document.createElement("div"), mine = e.by === "b";
+    if (e.kind === "m") {
+      el.className = "msg " + (mine ? "me" : "him") + (e.wait ? " wait" : ""); el.textContent = e.x;
+      const s = document.createElement("small"); s.textContent = e.wait ? "waiting for the desk\u2026" : (mine ? "" : OWNER + " \u00b7 ") + when(e.at); el.appendChild(s);
+    } else if (e.kind === "v") {
+      const have = !!localStorage.getItem("clip-" + e.id);
+      el.className = "msg " + (mine ? "me" : "him") + (have ? " clip" : " wait");
+      el.textContent = have ? `\u25b6  Voice message \u00b7 ${e.x} s` : `Voice message \u00b7 ${e.x} s (no longer on this phone)`;
+      if (have) el.onclick = () => playClip(e.id);
+      const s = document.createElement("small"); s.textContent = OWNER + " \u00b7 " + when(e.at); el.appendChild(s);
+    } else { el.className = "ev"; el.textContent = `${mine ? "You" : OWNER} ${TEXT[e.x] || e.x} \u00b7 ${when(e.at)}`; }
+    box.appendChild(el);
+  }
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+function resend() {   // messages typed while the desk was away go out when it is back (for up to a day)
+  const now = Date.now() / 1000;
+  log.filter(e => e.wait && now - e.at < 86400 && now - (e.tried || 0) > 20).forEach(e => { e.tried = now; publish({ k: "msg", id: e.id, x: e.x }); });
+}
+
+// ---------------------------------------------------------------- controls
+document.querySelectorAll("[data-do]").forEach(b => b.onclick = () => publish({ k: "do", w: b.dataset.do }));
+$("c").onclick = () => { if (deskLive()) publish({ k: "do", w: "poke" }); else blip(SOUND.poke); };
+$("f").onsubmit = e => {
+  e.preventDefault();
+  const x = $("t").value.replace(/[^\x20-\x7e]/g, "").trim();   // the desk's screen shows plain letters only
+  if (!x) return;
+  $("t").value = "";
+  const id = crypto.getRandomValues(new Uint32Array(1))[0], now = Date.now() / 1000;
+  log.push({ id, at: Math.floor(now), by: "b", kind: "m", x, wait: true, tried: now }); saveLog(); renderLog();
+  $("log").scrollTop = $("log").scrollHeight;
+  publish({ k: "msg", id, x });
+};
+
+if (cfg) (async () => {
+  key = await crypto.subtle.importKey("raw", hexBytes(cfg.k), "AES-GCM", false, ["encrypt", "decrypt"]);
+  renderLog(); $("log").scrollTop = $("log").scrollHeight; showLink();
+  requestAnimationFrame(frame);
+  connect();
+  setInterval(showLink, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && relayUp) publish({ k: "hi" }); });
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>
