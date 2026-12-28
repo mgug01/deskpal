@@ -47,6 +47,19 @@
   form button { padding:11px 18px; background:var(--acc); color:#06121c; border:0; font-weight:600; }
   form #mic { padding:11px 13px; background:var(--panel); color:var(--text); border:1px solid var(--edge); }
   form #mic.rec { background:var(--warn); border-color:var(--warn); color:#06121c; }
+  #photosBtn { font-size:14px; padding:9px 0; }
+  #photos { margin:0 auto; max-width:440px; width:100%; padding:14px; display:flex; flex-direction:column; gap:10px; min-height:100dvh; box-sizing:border-box; }
+  #photos .top { display:flex; align-items:center; gap:10px; }
+  #photos .top h2 { flex:1; margin:0; font-size:20px; }
+  #photos .top button, #photos .tools button { padding:9px 14px; }
+  #phNote { color:var(--dim); font-size:13px; min-height:18px; }
+  #phGrid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; overflow-y:auto; }
+  #phGrid div { aspect-ratio:5/3; border-radius:10px; border:2px solid var(--edge); background:var(--panel) center/cover no-repeat; position:relative; }
+  #phGrid div.on { border-color:var(--acc); }
+  #phGrid div span { position:absolute; left:6px; top:4px; font-size:11px; color:#fff; text-shadow:0 0 3px #000; }
+  #photos .tools { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+  #photos .tools button:disabled, #phAdd:disabled { opacity:.4; }
+  #phDel { color:var(--warn); }
   #bell { font-size:13px; padding:8px 0; color:var(--acc); border-color:var(--acc); }
   #streaks { font-size:12px; color:var(--dim); text-align:center; min-height:16px; margin-top:8px; }
   #streaks b { color:var(--text); font-weight:600; }
@@ -78,9 +91,17 @@
     <button data-do="feed">Feed</button><button data-do="play">Play</button><button data-do="tickle">Tickle</button>
     <button data-do="poke">Poke</button><button data-do="sleep" id="bSleep">Sleep</button>
   </div>
+  <button id="photosBtn" type="button">&#128444; Photos on the desk</button>
   <div id="log" aria-live="polite"></div>
   <form id="f"><button type="button" id="mic" aria-label="Record a voice message for the desk">&#127908;</button><input id="t" maxlength="160" autocomplete="off" placeholder="Say something through him"><button>Send</button></form>
 </main>
+<div id="photos" hidden>
+  <div class="top"><h2>Photos on the desk</h2><button id="phAdd" type="button">Add</button><button id="phClose" type="button">Done</button></div>
+  <input id="phFile" type="file" accept="image/*" hidden>
+  <div id="phNote"></div>
+  <div class="tools"><button id="phUp" type="button" disabled>&#9664; Earlier</button><button id="phDown" type="button" disabled>Later &#9654;</button><button id="phDel" type="button" disabled>Delete</button></div>
+  <div id="phGrid"></div>
+</div>
 <div id="setup" hidden>
   <h2>Anthony</h2>
   <p>This app needs its private link. Copy the install link you were sent, paste it here, and this phone will remember it.</p>
@@ -414,6 +435,9 @@ function onDesk(d) {
     applyState(d);
   } else if (d.k === "hist") { (d.items || []).forEach(addLog); }
   else if (d.k === "vc") voicePart(d);
+  else if (d.k === "pls") photoListed(d);
+  else if (d.k === "pt") photoThumb(d);
+  else if (d.k === "pno") { if (d.id === phSending) { phSending = 0; phNote(d.why || "The desk did not keep it."); renderPhotos(true); } }
   else if (d.k === "vx") { gone[d.id] = 1; if (fetching === d.id) fetching = 0; renderLog(); }
   showLink(); fetchNext();
 }
@@ -520,6 +544,7 @@ function react(d) {   // something just happened: show it on our copy too
   if (d.kind === "v") return;   // announced when its sound has arrived (voicePart)
   if (d.kind === "m") { if (!mine) { setSay(`${who}: \u201c${d.x}\u201d`); pet.start(ACT.NOD, now, `${who}: \u201c${d.x}\u201d`); blip(SOUND.msg); if (navigator.vibrate) navigator.vibrate(60); } return; }
   const wasAsleep = pet.asleep, w = d.x;
+  if (w === "photo") { if (!mine) { setSay(`${who} sent a photo to the desk.`); blip(SOUND.msg); } return; }
   blip(SOUND[w] || SOUND.poke);
   if (w === "sleep") { pet.start(ACT.SLEEP, now); return; }
   if (w === "wake" || wasAsleep) { pet.asleep = false; pet.start(ACT.WAKE, now, mine ? null : `Mm? ${who} woke me.`); return; }
@@ -529,8 +554,92 @@ function react(d) {   // something just happened: show it on our copy too
   else if (w === "tickle") pet.start(ACT.TICKLE, now, ["Hahaha! Stop!", "Hee hee! No!", "Okay okay okay!", "Not the ribs!"][Math.floor(Math.random() * 4)]);
 }
 
+// ---------------------------------------------------------------- photos on the desk
+// A photo is shrunk here to the desk's screen (800x480), sent in sealed pieces and kept only on
+// the desk. This screen shows small previews of what is there, and can delete and reorder them.
+let phIds = [], phSel = 0, phSending = 0, phFree = 0, phMax = 100, phAsk = 0, phAskAt = 0;
+const noThumb = {};
+const phNote = t => { $("phNote").textContent = t; };
+const thumbOf = id => localStorage.getItem("ph-" + id);
+function photoListed(d) {
+  phIds = d.ids || []; phFree = d.free || 0; phMax = d.max || 100;
+  const done = phSending && phIds.includes(phSending);
+  if (done) { phSending = 0; phNote("Sent. It is on the desk now."); }
+  for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k.startsWith("ph-") && !phIds.includes(+k.slice(3))) localStorage.removeItem(k); }
+  if (!phIds.includes(phSel)) phSel = 0;
+  renderPhotos(done); thumbNext();
+}
+function photoThumb(d) {
+  if (d.d) { try { localStorage.setItem("ph-" + d.id, d.d); } catch (e) {} } else noThumb[d.id] = 1;
+  if (phAsk === d.id) phAsk = 0;
+  renderPhotos(true); thumbNext();
+}
+function thumbNext() {   // previews are asked for one at a time
+  if ($("photos").hidden || !deskLive()) return;
+  if (phAsk && Date.now() - phAskAt < 6000) return;
+  const id = phIds.find(i => !thumbOf(i) && !noThumb[i]);
+  if (!id) { phAsk = 0; return; }
+  phAsk = id; phAskAt = Date.now(); publish({ k: "pth", id });
+}
+setInterval(thumbNext, 3000);
+function renderPhotos(keepNote) {
+  if ($("photos").hidden) return;
+  const g = $("phGrid"); g.textContent = "";
+  phIds.forEach((id, i) => {
+    const el = document.createElement("div"), t = thumbOf(id);
+    if (t) el.style.backgroundImage = `url(data:image/jpeg;base64,${t})`;
+    if (id === phSel) el.className = "on";
+    const n = document.createElement("span"); n.textContent = i + 1; el.appendChild(n);
+    el.onclick = () => { phSel = phSel === id ? 0 : id; renderPhotos(); };
+    g.appendChild(el);
+  });
+  const at = phIds.indexOf(phSel), live = deskLive();
+  $("phUp").disabled = !live || at < 1; $("phDown").disabled = !live || at < 0 || at >= phIds.length - 1; $("phDel").disabled = !live || at < 0;
+  $("phAdd").disabled = !live || !!phSending || phIds.length >= phMax;
+  if (!phSending && !keepNote) phNote(live ? `${phIds.length} of ${phMax} photos \u00b7 ${(phFree / 1024).toFixed(1)} MB free on the desk` : "The desk is not reachable right now.");
+}
+function photoMove(by) {
+  const at = phIds.indexOf(phSel);
+  if (at < 0 || at + by < 0 || at + by >= phIds.length) return;
+  phIds.splice(at, 1); phIds.splice(at + by, 0, phSel);
+  renderPhotos(); publish({ k: "pord", ids: phIds });
+}
+const shrink = (img, w, h, q) => new Promise(done => {   // cover-crop to w x h, as a JPEG
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const s = Math.max(w / img.width, h / img.height), sw = w / s, sh = h / s;
+  c.getContext("2d").drawImage(img, (img.width - sw) / 2, (img.height - sh) / 2, sw, sh, 0, 0, w, h);
+  c.toBlob(async b => done(new Uint8Array(await b.arrayBuffer())), "image/jpeg", q);
+});
+async function photoSend(file) {
+  if (!file || phSending) return;
+  phNote("Getting the photo ready\u2026");
+  let img;
+  try { img = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (e) { phNote("That picture could not be opened."); return; }
+  let jpg, th;
+  for (let q = 0.82; q > 0.3; q -= 0.1) { jpg = await shrink(img, 800, 480, q); if (jpg.length <= 90000) break; }
+  for (let q = 0.6; q > 0.1; q -= 0.1) { th = await shrink(img, 100, 60, q); if (th.length <= 1400) break; }
+  if (jpg.length > 96000 || jpg[0] !== 0xff) { phNote("That picture could not be made small enough."); return; }
+  const id = (crypto.getRandomValues(new Uint32Array(1))[0] | 1) >>> 0, of = Math.ceil(jpg.length / PIECE);
+  phSending = id; renderPhotos(true);
+  if (th.length <= 1500) { try { localStorage.setItem("ph-" + id, b64(th)); } catch (e) {} await publish({ k: "pt", id, d: b64(th) }); await new Promise(r => setTimeout(r, 150)); }
+  for (let i = 0; i < of && phSending === id; i++) {
+    phNote(`Sending\u2026 ${Math.round(100 * (i + 1) / of)}%`);
+    await publish({ k: "pc", id, i, of, d: b64(jpg.subarray(i * PIECE, (i + 1) * PIECE)) });
+    await new Promise(r => setTimeout(r, 90));
+  }
+  if (phSending === id) phNote("Waiting for the desk to save it\u2026");
+  setTimeout(() => { if (phSending === id) { phSending = 0; phNote("It did not arrive. Try again."); renderPhotos(true); } }, 20000);
+}
+$("photosBtn").onclick = () => { $("app").hidden = true; $("photos").hidden = false; phNote(""); renderPhotos(); publish({ k: "pl" }); };
+$("phClose").onclick = () => { $("photos").hidden = true; $("app").hidden = false; };
+$("phAdd").onclick = () => $("phFile").click();
+$("phFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; photoSend(f); };
+$("phUp").onclick = () => photoMove(-1);
+$("phDown").onclick = () => photoMove(1);
+$("phDel").onclick = () => { if (phSel && confirm("Delete this photo from the desk?")) { publish({ k: "pdel", id: phSel }); phSel = 0; } };
+
 // ---------------------------------------------------------------- shared history (kept on this phone)
-const TEXT = { feed:"fed him a donut", play:"played catch", poke:"poked him", tickle:"tickled him", sleep:"sent him to bed", wake:"woke him up" };
+const TEXT = { feed:"fed him a donut", play:"played catch", poke:"poked him", tickle:"tickled him", sleep:"sent him to bed", wake:"woke him up", photo:"sent a photo" };
 function addLog(d) {   // returns true when it is new
   const old = log.find(e => e.id === d.id);
   if (old) { if (old.wait) { old.wait = false; old.at = d.at; saveLog(); renderLog(); } return false; }
