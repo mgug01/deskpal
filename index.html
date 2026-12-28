@@ -47,7 +47,8 @@
   form button { padding:11px 18px; background:var(--acc); color:#06121c; border:0; font-weight:600; }
   form #mic { padding:11px 13px; background:var(--panel); color:var(--text); border:1px solid var(--edge); }
   form #mic.rec { background:var(--warn); border-color:var(--warn); color:#06121c; }
-  #photosBtn { font-size:14px; padding:9px 0; }
+  #photosBtn { background:none; border:0; padding:8px 6px; margin:-8px -4px; align-self:center; line-height:0; }   /* a small unlabelled frame: there for those who know */
+  #photosBtn i { display:block; width:13px; height:9px; border:1px solid var(--edge); border-radius:2px; }
   #photos { margin:0 auto; max-width:440px; width:100%; padding:14px; display:flex; flex-direction:column; gap:10px; min-height:100dvh; box-sizing:border-box; }
   #photos .top { display:flex; align-items:center; gap:10px; }
   #photos .top h2 { flex:1; margin:0; font-size:20px; }
@@ -74,7 +75,7 @@
 </head>
 <body>
 <main id="app" hidden>
-  <header><h1>Anthony</h1><span id="day"></span><button id="me" type="button" aria-label="Change who you are"></button><span id="link"><i></i><span>Connecting</span></span></header>
+  <header><h1>Anthony</h1><span id="day"></span><button id="me" type="button" aria-label="Change who you are"></button><button id="photosBtn" type="button" aria-label="Photos on the desk"><i></i></button><span id="link"><i></i><span>Connecting</span></span></header>
   <button id="bell" type="button" hidden>&#128276; Turn on notifications for messages</button>
   <div class="stage">
     <div id="say">&hellip;</div>
@@ -91,7 +92,6 @@
     <button data-do="feed">Feed</button><button data-do="play">Play</button><button data-do="tickle">Tickle</button>
     <button data-do="poke">Poke</button><button data-do="sleep" id="bSleep">Sleep</button>
   </div>
-  <button id="photosBtn" type="button">&#128444; Photos on the desk</button>
   <div id="log" aria-live="polite"></div>
   <form id="f"><button type="button" id="mic" aria-label="Record a voice message for the desk">&#127908;</button><input id="t" maxlength="160" autocomplete="off" placeholder="Say something through him"><button>Send</button></form>
 </main>
